@@ -23,7 +23,8 @@ zed apps.json
 ]
 ```
 
-> [!TIP] Adding more apps later (hrms, crm, helpdesk, insights, telephony)
+> [!TIP] 
+> **Adding more apps later (hrms, crm, helpdesk, insights, telephony)**
 > These weren't in this build but were evaluated separately. If you add them, follow the same pattern — one object per app in `apps.json`, then rebuild. Two things to check first: `hrms`'s `version-16` branch has had open compatibility issues against Frappe v16, and `helpdesk` (`main` branch) has a migration patch that force-installs a `telephony` app — add `telephony` to `apps.json` alongside `helpdesk` or the install will fail with `ModuleNotFoundError: No module named 'telephony'`.
 
 > [!NOTE]
@@ -122,7 +123,8 @@ docker compose --env-file ~/gitops/local_erpnext.env \
 docker compose --project-name erpnext -f ~/gitops/compose.local.yaml up -d
 ```
 
-> [!WARNING] The Configurator Container
+> [!WARNING] 
+> **The Configurator Container**
 > Do **not** run `bench new-site` immediately. Frappe Docker launches a temporary `configurator` container on startup that generates `common_site_config.json`, linking Redis and MariaDB. **Wait ~10–15 seconds** for it to exit with code `0` before continuing.
 
 ### 3. Create the site and install apps
@@ -253,10 +255,12 @@ docker compose --env-file ~/gitops/production_erpnext.env \
 docker compose --project-name erpnext -f ~/gitops/compose.production.yaml up -d
 ```
 
-> [!NOTE] Automated Migrations
+> [!NOTE] 
+> **Automated Migrations**
 > `overrides/compose.migrator.yaml` adds a dedicated migrator container that runs `bench migrate` automatically on startup — this is why `MIGRATE_SITES=true` is set above. It removes the need to run migrations manually after every upgrade (see [Upgrading](#upgrading)).
 
-> [!WARNING] The Configurator Container
+> [!WARNING] 
+> **The Configurator Container**
 > Wait ~10–15 seconds for the database to boot and the `configurator` container to exit before creating the site.
 
 ### 5. Create the site and install apps

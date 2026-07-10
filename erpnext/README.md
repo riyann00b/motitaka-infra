@@ -12,7 +12,8 @@ Two deployment paths are documented:
 > [!NOTE]
 > Steps common to both scenarios (host setup, image build) are covered once in [Prerequisites](#prerequisites) and [Building the Custom Image](./docs/installation.md#building-the-custom-image). Scenario-specific steps live under their own sections.
 
-> [!WARNING] Shell Compatibility
+> [!WARNING] 
+> **Shell Compatibility**
 > All automated scripts and loops in this guide are written for the **Fish shell**, except where explicitly marked Bash (the cron backup script is Bash deliberately — see [Automated Host Backup](#automated-host-backup-cron--bash)). If you're using Bash or Zsh elsewhere, adapt syntax like `if test ... end` to `if [ ... ]; then ... fi`.
 
 ## Documentation
@@ -41,7 +42,8 @@ Bench is the command-line utility that installs, updates, and manages Frappe/ERP
 **Docker Immutability (critical)**
 Never use `docker exec` to run `bench get-app` or `bench build` inside a running container. **Containers are immutable.** Anything installed at runtime is lost on the next restart, and a runtime `bench build` detaches your compiled UI assets from the image's `assets.json` manifest, breaking the frontend. **All custom apps must be defined in `apps.json` and baked into the image during `docker build`.**
 
-> [!CAUTION] Forbidden inside the backend container
+> [!CAUTION] 
+> Forbidden inside the backend container
 > | Command | Why it breaks things | Do this instead |
 > |---|---|---|
 > | `bench get-app <app>` | Deleted on next container restart | Add to `apps.json`, rebuild the image |

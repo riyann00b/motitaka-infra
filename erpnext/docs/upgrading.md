@@ -66,7 +66,8 @@ Runs at 1am, 10am, 12pm, 5pm, 8pm, and 11pm:
 0 1,10,12,17,20,23 * * * /bin/bash ~/auto_backup.sh
 ```
 
-> [!WARNING] Fixed a cron syntax bug
+> [!WARNING] 
+> **Fixed a cron syntax bug**
 > The original had a trailing comma after `23` (`0 1,10,12,17,20,23, * * *`), which is invalid cron syntax and would either fail to schedule or behave unpredictably depending on your cron implementation. It's removed above. The English description in the earlier draft ("6am, 12pm, 6pm, 8pm, 11pm") also didn't match the actual field values — the times listed here (1am/10am/12pm/5pm/8pm/11pm) reflect what the cron expression actually runs.
 
 ### Automated backup — Scenario B, external drive (Fish)
@@ -126,7 +127,7 @@ docker compose --project-name erpnext exec backend bench --site frontend clear-c
 ## Upgrading
 
 > [!NOTE]
-> Always complete a backup before starting — see [Backups](#maintenance--backups) above.
+> **Always complete a backup before starting — see [Backups](#maintenance--backups) above.**
 
 ### 1. Identify your current deployment
 
@@ -167,7 +168,8 @@ docker compose --project-name erpnext exec backend bench --site frontend list-ap
 cat ~/gitops/pre_upgrade_snapshot.txt
 ```
 
-> [!WARNING] Fixed a heredoc bug
+> [!WARNING] 
+> Fixed a heredoc bug
 > An earlier draft wrote this snapshot using `cat > file << 'SNAPSHOT'` with a *quoted* delimiter — that tells Bash to treat everything inside literally, so `$(...)` command substitutions were never evaluated and the file would've ended up containing the literal text `$(docker compose ...)` instead of actual version info. The version above uses direct command output redirection instead, so it actually captures real data.
 
 ### 3. Update the version and app manifest
