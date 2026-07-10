@@ -1,0 +1,17 @@
+# n8n Docker Compose service definition.
+# This is a starting template — replace with your actual working config
+# once the n8n deployment is finalized and ready to document.
+
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:5678:5678"   # Bind to localhost only; expose via Cloudflare Tunnel, not directly
+    volumes:
+      - n8n-data:/home/node/.n8n
+
+volumes:
+  n8n-data:

@@ -1,0 +1,44 @@
+# ==========================================
+# Secrets — never commit real values
+# ==========================================
+*.env
+!*.env.example
+**/compose.tunnel.yaml
+!**/compose.tunnel.yaml.example
+*.token
+*secrets*
+!secrets-management.md
+
+# ==========================================
+# Generated Compose files (build these from templates, don't commit output)
+# ==========================================
+erpnext/compose/compose.local.yaml
+erpnext/compose/compose.production.yaml
+
+# ==========================================
+# Backups
+# ==========================================
+**/backups/
+*.sql.gz
+*.tar
+*backup*.log
+
+# ==========================================
+# Docker / build artifacts
+# ==========================================
+apps.json
+!apps.json.example
+
+# ==========================================
+# OS / editor cruft
+# ==========================================
+.DS_Store
+*.swp
+.idea/
+.vscode/
+*~
+
+# ==========================================
+# Logs
+# ==========================================
+*.log
