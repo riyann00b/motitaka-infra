@@ -2,7 +2,9 @@
 
 ## Command Reference
 
-> [!TIP] Set up an alias first
+> [!TIP] 
+> **Set up an alias first**
+> 
 > Add this to `~/.config/fish/config.fish` (or `~/.bashrc`) once you've deployed a scenario, so you don't retype the full compose invocation every time. The tables below assume this alias exists.
 >
 > Scenario A: `alias dc-erp="docker compose --project-name erpnext -f ~/gitops/compose.local.yaml"`
