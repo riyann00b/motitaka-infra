@@ -1,0 +1,22 @@
+services:
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: ngrok
+    restart: unless-stopped
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    command: http erpnext-frontend-1:8080 --url=sclerotial-sam-strengtheningly.ngrok-free.dev
+    ports:
+      - "4040:4040"
+    networks:
+      - frappe_docker_default
+      - erpnext_default
+      - shared_network
+
+networks:
+  frappe_docker_default:
+    external: true
+  erpnext_default:
+    external: true
+  shared_network:
+    external: true

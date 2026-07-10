@@ -1,0 +1,349 @@
+{
+  "name": "POS Gross Profit WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pos-gross-profit",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        -144
+      ],
+      "id": "c5d651fd-2bf6-43bc-8217-9b910ddd9527",
+      "name": "POS Closing Webhook",
+      "webhookId": "pos-gross-profit"
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        -144
+      ],
+      "id": "e41e300f-942d-4e27-99a7-466d9785e502",
+      "name": "Wait 30s",
+      "webhookId": "26ca9da0-d348-4fa3-96a5-4e5b3fb7384f"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize webhook body — handle both shapes:\n//   Shape A (ERPNext webhook): json.body.name\n//   Shape B (curl wrapper):    json.body.body.name\nconst raw = $('POS Closing Webhook').item.json.body || $('POS Closing Webhook').item.json;\nconst data = raw.body && raw.body.name ? raw.body : raw;\n\nreturn [{ json: {\n  today: data.posting_date || $now.toFormat('yyyy-MM-dd'),\n  company: data.company || 'Moti Taka',\n  closing_entry: data.name || '',\n  pos_profile: data.pos_profile || '',\n  owner_phone: '9381186153',\n  period_start_date: data.period_start_date || '',\n  period_end_date: data.period_end_date || '',\n  net_total: +(data.net_total || 0),\n  grand_total: +(data.grand_total || 0),\n  total_quantity: +(data.total_quantity || 0),\n  pos_invoices: data.pos_invoices || [],\n  payment_reconciliation: data.payment_reconciliation || []\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        -144
+      ],
+      "id": "e987192e-8e34-4182-a7f7-c22517793987",
+      "name": "Config"
+    },
+    {
+      "parameters": {
+        "url": "=http://host.docker.internal:8080/api/method/frappe.desk.query_report.run",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "erpNextApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "report_name",
+              "value": "Gross Profit"
+            },
+            {
+              "name": "filters",
+              "value": "={{ JSON.stringify({ company: $json.company, from_date: $json.today, to_date: $json.today, group_by: 'Invoice' }) }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        672,
+        -144
+      ],
+      "id": "522510e6-fb19-4f67-bea2-5340df59b458",
+      "name": "Fetch Gross Profit Report",
+      "credentials": {
+        "erpNextApi": {
+          "id": "Oe1iMcOS2WLDy3lm",
+          "name": "ERPNext account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ═══════════════════════════════════════════════════════════\n// UNIFIED DATA RESOLVER\n// Checks GP report → falls back to POS Invoice API → no sales\n// Outputs a single unified result array for Build Report HTML\n// ═══════════════════════════════════════════════════════════\n\nconst gpResponse = $input.item.json;\nconst config = $('Config').item.json;\nconst gpResult = gpResponse?.message?.result || [];\n\n// Check if GP report has real data (not just a Total row)\nconst hasGPData = gpResult.length > 1 ||\n  (gpResult.length === 1 && gpResult[0].sales_invoice !== 'Total');\n\nif (hasGPData) {\n  return [{ json: { source: 'gross_profit_report', result: gpResult, config } }];\n}\n\n// GP report is empty — check webhook data for POS invoices\nconst posInvoices = config.pos_invoices || [];\n\nif (posInvoices.length === 0) {\n  return [{ json: { source: 'no_sales', result: [], config } }];\n}\n\n// ── POS Invoices exist but GP report empty ──\n// Fetch each POS Invoice from ERPNext API\nconst baseUrl = 'http://host.docker.internal:8080';\nconst allItems = [];\nconst invoiceSummaries = [];\n\nfor (const inv of posInvoices) {\n  const invoiceName = inv.pos_invoice;\n  try {\n    const resp = await this.helpers.httpRequestWithAuthentication.call(\n      this, 'erpNextApi',\n      {\n        method: 'GET',\n        url: baseUrl + '/api/resource/POS Invoice/' + encodeURIComponent(invoiceName),\n        json: true\n      }\n    );\n    const doc = resp.data;\n    if (!doc) continue;\n\n    let invSelling = 0, invBuying = 0;\n\n    for (const item of (doc.items || [])) {\n      const selling = +(item.base_net_amount || item.amount || 0);\n      const valRate = +(item.valuation_rate || item.incoming_rate || 0);\n      const qty = +(item.qty || item.stock_qty || 0);\n      const buying = valRate * qty;\n      const gp = selling - buying;\n      const gpPct = selling ? (gp / selling * 100) : 0;\n\n      invSelling += selling;\n      invBuying += buying;\n\n      allItems.push({\n        indent: 1,\n        parent_invoice: invoiceName,\n        sales_invoice: item.item_code,\n        item_code: item.item_code,\n        item_name: item.item_name,\n        item_group: item.item_group,\n        brand: item.brand || '',\n        qty: qty,\n        selling_amount: selling,\n        buying_amount: buying,\n        gross_profit: gp,\n        'gross_profit_%': gpPct\n      });\n    }\n\n    const invGP = invSelling - invBuying;\n    invoiceSummaries.push({\n      indent: 0,\n      parent_invoice: '',\n      sales_invoice: invoiceName,\n      customer: doc.customer || inv.customer || '',\n      posting_date: doc.posting_date || config.today,\n      selling_amount: invSelling,\n      buying_amount: invBuying,\n      gross_profit: invGP,\n      'gross_profit_%': invSelling ? (invGP / invSelling * 100) : 0\n    });\n  } catch (e) {\n    invoiceSummaries.push({\n      indent: 0,\n      parent_invoice: '',\n      sales_invoice: invoiceName,\n      customer: inv.customer || '',\n      posting_date: inv.posting_date || config.today,\n      selling_amount: +(inv.grand_total || 0),\n      buying_amount: 0,\n      gross_profit: +(inv.grand_total || 0),\n      'gross_profit_%': 100\n    });\n  }\n}\n\nconst result = [];\nfor (const invSummary of invoiceSummaries) {\n  result.push(invSummary);\n  const items = allItems.filter(i => i.parent_invoice === invSummary.sales_invoice);\n  result.push(...items);\n}\n\nconst totalSelling = invoiceSummaries.reduce((s, i) => s + i.selling_amount, 0);\nconst totalBuying = invoiceSummaries.reduce((s, i) => s + i.buying_amount, 0);\nconst totalGP = totalSelling - totalBuying;\nresult.push({\n  sales_invoice: 'Total',\n  selling_amount: totalSelling,\n  buying_amount: totalBuying,\n  gross_profit: totalGP,\n  'gross_profit_%': totalSelling ? (totalGP / totalSelling * 100) : 0\n});\n\nreturn [{ json: { source: 'pos_invoice_api', result, config } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        -144
+      ],
+      "id": "3a41fefe-2bd7-4555-bdc5-518af26ac219",
+      "name": "Resolve Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.item.json;\nconst result = input.result || [];\nconst config = input.config || $('Config').item.json;\nconst source = input.source || 'unknown';\n\nconst safe = v => String(v == null ? '' : v)\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst fmt = v => '₹' + Number((+v || 0).toFixed(2)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });\nconst clr = gp => (+gp) >= 0 ? '#065f46' : '#991b1b';\nconst bgClr = gp => (+gp) >= 0 ? '#d1fae5' : '#fee2e2';\n\nconst hasData = result.length > 0 && result.some(r => r.sales_invoice !== 'Total');\nconst totalRow = hasData ? result[result.length - 1] : { selling_amount: 0, buying_amount: 0, gross_profit: 0, 'gross_profit_%': 0 };\nconst totalSelling = +(totalRow.selling_amount || 0);\nconst totalBuying = +(totalRow.buying_amount || 0);\nconst totalGP = +(totalRow.gross_profit || 0);\nconst gpPercent = +(totalRow['gross_profit_%'] || 0);\n\nconst invoiceRows = result.filter(r => r.indent === 0 && r.sales_invoice !== 'Total');\nconst itemRows = result.filter(r => r.indent === 1);\nconst invoiceCount = invoiceRows.length;\n\nconst groupMap = {};\nitemRows.forEach(i => {\n  const g = i.item_group || 'Uncategorized';\n  if (!groupMap[g]) groupMap[g] = { selling: 0, buying: 0, gp: 0, qty: 0 };\n  groupMap[g].selling += +(i.selling_amount || 0);\n  groupMap[g].buying += +(i.buying_amount || 0);\n  groupMap[g].gp += +(i.gross_profit || 0);\n  groupMap[g].qty += +(i.qty || 0);\n});\nconst groups = Object.entries(groupMap)\n  .map(([name, d]) => ({ name, ...d, gpPct: d.selling ? (d.gp / d.selling * 100) : 0 }))\n  .sort((a, b) => b.selling - a.selling);\n\nconst brandMap = {};\nitemRows.forEach(i => {\n  const b = i.brand || 'No Brand';\n  if (!brandMap[b]) brandMap[b] = { selling: 0, gp: 0 };\n  brandMap[b].selling += +(i.selling_amount || 0);\n  brandMap[b].gp += +(i.gross_profit || 0);\n});\nconst brands = Object.entries(brandMap)\n  .map(([name, d]) => ({ name, ...d, gpPct: d.selling ? (d.gp / d.selling * 100) : 0 }))\n  .sort((a, b) => b.selling - a.selling).slice(0, 8);\n\nconst topItems = [...itemRows].sort((a, b) => (+b.gross_profit || 0) - (+a.gross_profit || 0)).slice(0, 5);\nconst bottomItems = [...itemRows].sort((a, b) => (+a.gross_profit || 0) - (+b.gross_profit || 0)).slice(0, 5);\n\nconst payments = (config.payment_reconciliation || []).filter(p => p.closing_amount > 0);\nconst totalPayments = payments.reduce((s, p) => s + p.closing_amount, 0);\nconst maxInvSelling = Math.max(...invoiceRows.map(i => Math.abs(+i.selling_amount || 0)), 1);\n\nfunction buildDonut(data, size, innerR) {\n  if (!data.length) return '<div style=\"text-align:center;color:#8a785c;font-size:9px;padding:20px\">No item data</div>';\n  const total = data.reduce((s, d) => s + Math.abs(d.selling), 0) || 1;\n  const colors = ['#1e3532','#486960','#8a785c','#c7beb0','#a3b3af','#d4cfc7','#6b9080','#3a5a50'];\n  let cumAngle = -90;\n  const arcs = data.map((d, i) => {\n    const pct = Math.abs(d.selling) / total;\n    const angle = pct * 360;\n    const sa = cumAngle; cumAngle += angle; const ea = cumAngle;\n    const la = angle > 180 ? 1 : 0;\n    const r = size/2;\n    const rad = a => (a*Math.PI)/180;\n    const x1=r+r*Math.cos(rad(sa)),y1=r+r*Math.sin(rad(sa));\n    const x2=r+r*Math.cos(rad(ea-0.1)),y2=r+r*Math.sin(rad(ea-0.1));\n    const ix1=r+innerR*Math.cos(rad(ea-0.1)),iy1=r+innerR*Math.sin(rad(ea-0.1));\n    const ix2=r+innerR*Math.cos(rad(sa)),iy2=r+innerR*Math.sin(rad(sa));\n    return '<path d=\"M'+x1+','+y1+' A'+r+','+r+' 0 '+la+' 1 '+x2+','+y2+' L'+ix1+','+iy1+' A'+innerR+','+innerR+' 0 '+la+' 0 '+ix2+','+iy2+' Z\" fill=\"'+colors[i%colors.length]+'\" opacity=\"0.9\"/>';\n  });\n  return '<svg viewBox=\"0 0 '+size+' '+size+'\" width=\"'+size+'\" height=\"'+size+'\" xmlns=\"http://www.w3.org/2000/svg\">'+arcs.join('')+'<circle cx=\"'+(size/2)+'\" cy=\"'+(size/2)+'\" r=\"'+(innerR-2)+'\" fill=\"#fff\"/><text x=\"'+(size/2)+'\" y=\"'+((size/2)-6)+'\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"800\" fill=\"#1e3532\">'+groups.length+'</text><text x=\"'+(size/2)+'\" y=\"'+((size/2)+8)+'\" text-anchor=\"middle\" font-size=\"7\" fill=\"#8a785c\">Groups</text></svg>';\n}\n\nconst dc = ['#1e3532','#486960','#8a785c','#c7beb0','#a3b3af','#d4cfc7','#6b9080','#3a5a50'];\nconst donutLegend = groups.map((g, i) => {\n  const pct = totalSelling ? (Math.abs(g.selling)/Math.abs(totalSelling)*100).toFixed(1) : '0.0';\n  return '<div class=\"legend-item\"><span class=\"legend-dot\" style=\"background:'+dc[i%dc.length]+'\"></span><span class=\"legend-name\">'+safe(g.name)+'</span><span class=\"legend-val\">'+pct+'%</span></div>';\n}).join('');\n\nconst mbs = Math.max(...brands.map(b => Math.abs(b.selling)), 1);\nconst brandBars = brands.map(b => {\n  const w = (Math.abs(b.selling)/mbs*100).toFixed(1);\n  return '<div class=\"bar-row\"><div class=\"bar-label\">'+safe(b.name)+'</div><div class=\"bar-track\"><div class=\"bar-fill\" style=\"width:'+w+'%\"></div></div><div class=\"bar-val\">'+fmt(b.selling)+'<br><span style=\"color:'+(b.gpPct>=0?'#065f46':'#991b1b')+';font-size:8px\">'+b.gpPct.toFixed(1)+'% GP</span></div></div>';\n}).join('');\n\nconst payPills = payments.map(p => {\n  const pct = totalPayments ? (p.closing_amount/totalPayments*100).toFixed(0) : 0;\n  const icon = p.mode_of_payment==='Cash'?'💵':p.mode_of_payment==='UPI'?'📱':'💳';\n  return '<div class=\"pay-pill\"><div class=\"pay-pill-icon\">'+icon+'</div><div class=\"pay-pill-info\"><div class=\"pay-pill-mode\">'+safe(p.mode_of_payment)+'</div><div class=\"pay-pill-amt\">'+fmt(p.closing_amount)+'</div></div><div class=\"pay-pill-pct\">'+pct+'%</div></div>';\n}).join('');\n\nconst tableRows = invoiceRows.map((inv, idx) => {\n  const items = itemRows.filter(i => i.parent_invoice === inv.sales_invoice);\n  const gpC = clr(inv.gross_profit); const gpBg = bgClr(inv.gross_profit);\n  const barW = (Math.abs(+inv.selling_amount||0)/maxInvSelling*100).toFixed(1);\n  const rc = idx%2===0?'':' row-alt';\n  let row = '<tr class=\"inv-row'+rc+'\"><td class=\"col-inv\"><span class=\"inv-badge\">'+safe(inv.sales_invoice)+'</span></td><td class=\"col-cust\">'+safe(inv.customer)+'</td><td class=\"col-visual\"><div class=\"mini-bar-track\"><div class=\"mini-bar-fill\" style=\"width:'+barW+'%\"></div></div></td><td class=\"col-num\">'+fmt(inv.selling_amount)+'</td><td class=\"col-num\">'+fmt(inv.buying_amount)+'</td><td class=\"col-num\"><span class=\"gp-chip\" style=\"background:'+gpBg+';color:'+gpC+'\">'+fmt(inv.gross_profit)+'</span></td><td class=\"col-num\"><span style=\"color:'+gpC+';font-weight:700\">'+(+inv['gross_profit_%']||0).toFixed(1)+'%</span></td></tr>';\n  row += items.map(i => '<tr class=\"item-detail-row\"><td class=\"col-inv item-indent\">↳ '+safe(i.item_name)+'</td><td class=\"col-cust\"><span class=\"group-tag\">'+safe(i.item_group)+'</span>'+(i.brand?' <span class=\"brand-tag\">'+safe(i.brand)+'</span>':'')+'</td><td class=\"col-visual\" style=\"text-align:center;color:#8a785c;font-size:10px\">'+(i.qty!=null?i.qty+' pcs':'—')+'</td><td class=\"col-num\">'+fmt(i.selling_amount)+'</td><td class=\"col-num\">'+fmt(i.buying_amount)+'</td><td class=\"col-num\" style=\"color:'+clr(i.gross_profit)+'\">'+fmt(i.gross_profit)+'</td><td class=\"col-num\" style=\"color:'+clr(i['gross_profit_%'])+'\">'+(+i['gross_profit_%']||0).toFixed(1)+'%</td></tr>').join('');\n  return row;\n}).join('');\n\nconst perfRow = (item, rank, type) => {\n  const gp = +(item.gross_profit||0); const gpP = +(item['gross_profit_%']||0); const c = clr(gp);\n  return '<div class=\"perf-row\"><span class=\"perf-rank\">'+(type==='top'?'🏆':'⚠️')+' '+rank+'</span><div class=\"perf-info\"><div class=\"perf-name\">'+safe(item.item_name)+'</div><div class=\"perf-meta\">'+safe(item.item_group)+(item.brand?' · '+safe(item.brand):'')+' · Qty: '+(item.qty||0)+'</div></div><div class=\"perf-gp\" style=\"color:'+c+'\"><div class=\"perf-gp-val\">'+fmt(gp)+'</div><div class=\"perf-gp-pct\">'+gpP.toFixed(1)+'%</div></div></div>';\n};\n\nconst costRatio = totalSelling ? (totalBuying/totalSelling*100) : 0;\nconst profitRatio = 100 - costRatio;\nconst ps = config.period_start_date ? (config.period_start_date.split(' ')[1]||'').substring(0,5) : '';\nconst pe = config.period_end_date ? (config.period_end_date.split(' ')[1]||'').substring(0,5) : '';\nconst periodStr = ps && pe ? ps+' – '+pe : '';\n\nconst srcBadge = source==='pos_invoice_api'?'<span style=\"background:#d35400;color:#fff;font-size:7px;padding:2px 6px;border-radius:2px;margin-left:8px;letter-spacing:1px\">FROM POS INVOICES</span>':source==='no_sales'?'<span style=\"background:#991b1b;color:#fff;font-size:7px;padding:2px 6px;border-radius:2px;margin-left:8px;letter-spacing:1px\">NO SALES</span>':'';\n\nconst noSalesMsg = !hasData ? '<div style=\"text-align:center;padding:40px 20px;color:#8a785c;font-size:14px\"><div style=\"font-size:48px;margin-bottom:12px\">📭</div><div style=\"font-weight:700;font-size:16px;color:#1e3532;margin-bottom:6px\">No Sales Recorded</div><div>No invoices were found for '+safe(config.today)+'</div><div style=\"margin-top:8px;font-size:11px;color:#a3b3af\">POS Closing Entry: '+safe(config.closing_entry)+'</div></div>' : '';\n\nconst css = '@page{size:A4 landscape;margin:0}*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,Helvetica Neue,Arial,sans-serif;font-size:10px;line-height:1.5;color:#1a2926;background:#eaecea;-webkit-print-color-adjust:exact;print-color-adjust:exact}.page{width:297mm;min-height:210mm;margin:0 auto;background:#fff;position:relative;overflow:hidden}.report-header{background:#1e3532;padding:5mm 7mm 4mm;display:flex;justify-content:space-between;align-items:flex-start}.header-left h1{font-size:18px;font-weight:800;color:#faf8f5;letter-spacing:.3px;margin-bottom:2px}.header-left .subtitle{font-size:9.5px;color:#a3b3af}.header-right{text-align:right}.header-right .meta-line{font-size:9px;color:#a3b3af;line-height:1.7}.header-right .meta-line b{color:#c7beb0;font-weight:600}.header-right .meta-line .val{color:#faf8f5;font-weight:600}.badge{display:inline-block;background:#8a785c;color:#faf8f5;font-size:8px;font-weight:700;letter-spacing:2px;padding:3px 10px;border-radius:2px;text-transform:uppercase;margin-bottom:5px}.kpi-strip{display:flex;gap:0;border-bottom:1px solid #c7beb0}.kpi-card{flex:1;padding:4mm 5mm;border-right:1px solid #c7beb0}.kpi-card:last-child{border-right:none}.kpi-label{font-size:7.5px;font-weight:700;color:#8a785c;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:3px}.kpi-value{font-size:18px;font-weight:800;color:#1e3532;line-height:1.2}.kpi-sub{font-size:8.5px;color:#486960;margin-top:2px}.kpi-card.green .kpi-value{color:#065f46}.kpi-card.red .kpi-value{color:#991b1b}.kpi-card.accent{background:#f5f2ed}.gauge-bar{display:flex;height:6px;border-radius:3px;overflow:hidden;margin-top:5px;background:#eaecea}.gauge-cost{background:#c7beb0}.gauge-profit{background:#1e3532}.body-grid{display:flex;gap:0;min-height:calc(210mm - 42mm - 15mm)}.charts-col{width:40%;border-right:1px solid #c7beb0;padding:4mm 5mm;display:flex;flex-direction:column;gap:4mm}.table-col{width:60%;padding:4mm 5mm;display:flex;flex-direction:column}.sec-title{font-size:8px;font-weight:800;color:#8a785c;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:3mm;padding-bottom:2px;border-bottom:2px solid #1e3532;display:inline-block}.donut-section{display:flex;align-items:flex-start;gap:4mm}.legend{flex:1;display:flex;flex-direction:column;gap:2px}.legend-item{display:flex;align-items:center;gap:4px;font-size:9px}.legend-dot{width:8px;height:8px;border-radius:2px;flex-shrink:0}.legend-name{flex:1;color:#1a2926;font-weight:500}.legend-val{color:#8a785c;font-weight:700;font-size:8.5px}.bar-row{display:flex;align-items:center;gap:3px;margin-bottom:3px}.bar-label{width:60px;font-size:8.5px;color:#1a2926;font-weight:600;text-align:right;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar-track{flex:1;height:12px;background:#eaecea;border-radius:2px;overflow:hidden}.bar-fill{height:100%;background:linear-gradient(90deg,#1e3532,#486960);border-radius:2px;min-width:2px}.bar-val{width:65px;font-size:8.5px;color:#1a2926;font-weight:600;text-align:right;flex-shrink:0;line-height:1.3}.perf-section{display:flex;gap:4mm}.perf-block{flex:1}.perf-block-title{font-size:8px;font-weight:800;color:#486960;text-transform:uppercase;letter-spacing:1px;margin-bottom:2mm}.perf-row{display:flex;align-items:center;gap:4px;padding:3px 0;border-bottom:1px solid #f0ede8}.perf-rank{font-size:9px;flex-shrink:0;width:22px}.perf-info{flex:1;min-width:0}.perf-name{font-size:9px;font-weight:600;color:#1a2926;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.perf-meta{font-size:7.5px;color:#8a785c}.perf-gp{text-align:right;flex-shrink:0}.perf-gp-val{font-size:9px;font-weight:700}.perf-gp-pct{font-size:7.5px}.pay-section{display:flex;gap:3mm;flex-wrap:wrap;padding:3mm 0}.pay-pill{display:flex;align-items:center;gap:4px;background:#f5f2ed;border:1px solid #c7beb0;border-radius:5px;padding:4px 8px;flex:1;min-width:100px}.pay-pill-icon{font-size:14px}.pay-pill-info{flex:1}.pay-pill-mode{font-size:8px;color:#8a785c;font-weight:700;text-transform:uppercase;letter-spacing:.5px}.pay-pill-amt{font-size:10px;font-weight:700;color:#1e3532}.pay-pill-pct{font-size:10px;font-weight:800;color:#486960;background:#eaecea;padding:2px 6px;border-radius:3px}.inv-table{width:100%;border-collapse:collapse;font-size:9.5px;flex:1}.inv-table thead th{background:#486960!important;color:#fff!important;padding:5px 6px;font-size:7.5px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;white-space:nowrap;border-right:1px solid #2e5049;-webkit-print-color-adjust:exact;print-color-adjust:exact}.inv-table thead th:last-child{border-right:none}.inv-table thead th.num{text-align:right}.col-inv{width:auto}.col-cust{width:18%}.col-visual{width:14%}.col-num{width:11%;text-align:right;white-space:nowrap}.inv-row td{padding:5px 6px;border-bottom:1px solid #c7beb0;vertical-align:middle;font-size:9.5px;color:#1a2926}.inv-row.row-alt td{background:#faf8f5}.inv-badge{font-size:8.5px;font-weight:700;color:#1e3532;background:#eaecea;padding:1px 5px;border-radius:2px}.mini-bar-track{height:8px;background:#eaecea;border-radius:2px;overflow:hidden}.mini-bar-fill{height:100%;background:linear-gradient(90deg,#8a785c,#c7beb0);border-radius:2px}.gp-chip{display:inline-block;padding:1px 6px;border-radius:3px;font-weight:700;font-size:9px}.item-detail-row td{padding:3px 6px;border-bottom:1px solid #f0ede8;font-size:8.5px;color:#486960;vertical-align:middle}.item-indent{padding-left:14px!important;font-size:8.5px;color:#8a785c}.group-tag{display:inline-block;font-size:7.5px;background:#eaecea;color:#486960;padding:0 4px;border-radius:2px;font-weight:600}.brand-tag{display:inline-block;font-size:7.5px;background:#f5f2ed;color:#8a785c;padding:0 4px;border-radius:2px;border:1px solid #c7beb0}.table-total td{background:#1e3532!important;color:#faf8f5!important;padding:6px;font-weight:700;font-size:9.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.report-footer{background:#1e3532;padding:3mm 7mm;display:flex;justify-content:space-between;align-items:center;position:absolute;bottom:0;left:0;right:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.footer-left{font-size:8.5px;color:#a3b3af}.footer-left .gen-label{color:#c7beb0;font-weight:600}.footer-right{font-size:8px;color:#809790;text-align:right}.footer-right .cgiv{font-size:8.5px;color:#c7beb0;font-weight:600}@media print{body{background:#fff}.page{margin:0;box-shadow:none}}';\n\nconst html = '<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><style>' + css + '</style></head><body><div class=\"page\">'\n+ '<div class=\"report-header\"><div class=\"header-left\"><div class=\"badge\">End-of-Day Report</div><h1>Gross Profit Report'+srcBadge+'</h1><div class=\"subtitle\">POS Closing Summary · '+safe(config.company)+'</div></div><div class=\"header-right\"><div class=\"meta-line\"><b>Date:</b> <span class=\"val\">'+safe(config.today)+'</span></div><div class=\"meta-line\"><b>POS Entry:</b> <span class=\"val\">'+safe(config.closing_entry)+'</span></div><div class=\"meta-line\"><b>Profile:</b> <span class=\"val\">'+safe(config.pos_profile)+'</span></div>'+(periodStr?'<div class=\"meta-line\"><b>Session:</b> <span class=\"val\">'+periodStr+'</span></div>':'')+'<div class=\"meta-line\"><b>Invoices:</b> <span class=\"val\">'+invoiceCount+'</span> · <b>Items:</b> <span class=\"val\">'+itemRows.length+'</span></div></div></div>'\n+ '<div class=\"kpi-strip\"><div class=\"kpi-card\"><div class=\"kpi-label\">Total Revenue</div><div class=\"kpi-value\">'+fmt(totalSelling)+'</div><div class=\"kpi-sub\">'+invoiceCount+' invoice'+(invoiceCount!==1?'s':'')+'</div></div><div class=\"kpi-card\"><div class=\"kpi-label\">Cost of Goods</div><div class=\"kpi-value\">'+fmt(totalBuying)+'</div><div class=\"kpi-sub\">'+costRatio.toFixed(1)+'% of revenue</div><div class=\"gauge-bar\"><div class=\"gauge-cost\" style=\"width:'+costRatio.toFixed(1)+'%\"></div><div class=\"gauge-profit\" style=\"width:'+profitRatio.toFixed(1)+'%\"></div></div></div><div class=\"kpi-card accent '+(totalGP>=0?'green':'red')+'\"><div class=\"kpi-label\">Gross Profit</div><div class=\"kpi-value\">'+fmt(totalGP)+'</div><div class=\"kpi-sub\">Revenue − COGS</div></div><div class=\"kpi-card accent '+(gpPercent>=0?'green':'red')+'\"><div class=\"kpi-label\">Gross Margin</div><div class=\"kpi-value\">'+gpPercent.toFixed(1)+'%</div><div class=\"kpi-sub\">'+(gpPercent>=30?'✅ Healthy':gpPercent>=15?'⚠️ Watch':'🔴 Low')+'</div></div>'+(totalPayments>0?'<div class=\"kpi-card\"><div class=\"kpi-label\">Collections</div><div class=\"kpi-value\">'+fmt(totalPayments)+'</div><div class=\"kpi-sub\">'+payments.length+' mode'+(payments.length!==1?'s':'')+'</div></div>':'')+'</div>'\n+ (hasData ? '<div class=\"body-grid\"><div class=\"charts-col\">'+(payments.length>0?'<div><div class=\"sec-title\">Payment Breakdown</div><div class=\"pay-section\">'+payPills+'</div></div>':'')+'<div><div class=\"sec-title\">Revenue by Category</div><div class=\"donut-section\"><div class=\"donut-chart\">'+buildDonut(groups,100,36)+'</div><div class=\"legend\">'+donutLegend+'</div></div></div>'+(brands.length>0?'<div><div class=\"sec-title\">Revenue by Brand</div>'+brandBars+'</div>':'')+'<div><div class=\"sec-title\">Item Performance</div><div class=\"perf-section\"><div class=\"perf-block\"><div class=\"perf-block-title\">🏆 Top Earners</div>'+topItems.map((it,i)=>perfRow(it,i+1,'top')).join('')+'</div><div class=\"perf-block\"><div class=\"perf-block-title\">⚠️ Watch List</div>'+bottomItems.map((it,i)=>perfRow(it,i+1,'bottom')).join('')+'</div></div></div></div><div class=\"table-col\"><div class=\"sec-title\">Invoice Breakdown</div><table class=\"inv-table\"><thead><tr><th>Invoice / Item</th><th>Customer / Tags</th><th>Revenue Share</th><th class=\"num\">Selling</th><th class=\"num\">Buying</th><th class=\"num\">Gross Profit</th><th class=\"num\">GP%</th></tr></thead><tbody>'+tableRows+'<tr class=\"table-total\"><td colspan=\"3\">TOTAL — '+invoiceCount+' Invoice'+(invoiceCount!==1?'s':'')+'</td><td style=\"text-align:right\">'+fmt(totalSelling)+'</td><td style=\"text-align:right\">'+fmt(totalBuying)+'</td><td style=\"text-align:right\">'+fmt(totalGP)+'</td><td style=\"text-align:right\">'+gpPercent.toFixed(1)+'%</td></tr></tbody></table></div></div>' : noSalesMsg)\n+ '<div class=\"report-footer\"><div class=\"footer-left\"><span class=\"gen-label\">Auto-generated</span> on POS Close · '+safe(config.company)+' · '+new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+'</div><div class=\"footer-right\"><div class=\"cgiv\">Computer Generated Report</div><div>No signature required</div></div></div>'\n+ '</div></body></html>';\n\nreturn [{ json: { html, phone: config.owner_phone, closing_entry: config.closing_entry, today: config.today } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -144
+      ],
+      "id": "a7736847-4092-470e-a0d6-9675f92e0738",
+      "name": "Build Report HTML"
+    },
+    {
+      "parameters": {
+        "jsCode": "const html = $input.item.json.html;\nconst base64 = Buffer.from(html, 'utf8').toString('base64');\nreturn [{ json: { phone: $input.item.json.phone, closing_entry: $input.item.json.closing_entry, today: $input.item.json.today }, binary: { htmlFile: { data: base64, mimeType: 'text/html', fileName: 'index.html', fileExtension: 'html' } } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        -144
+      ],
+      "id": "0915914a-ee90-461d-aca4-19ace5f3eaa1",
+      "name": "Prepare HTML File"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:3030/forms/chromium/convert/html",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "htmlFile"
+            },
+            {
+              "name": "landscape",
+              "value": "true"
+            },
+            {
+              "name": "printBackground",
+              "value": "true"
+            },
+            {
+              "name": "marginTop",
+              "value": "0"
+            },
+            {
+              "name": "marginBottom",
+              "value": "0"
+            },
+            {
+              "name": "marginLeft",
+              "value": "0"
+            },
+            {
+              "name": "marginRight",
+              "value": "0"
+            },
+            {
+              "name": "paperWidth",
+              "value": "11.7"
+            },
+            {
+              "name": "paperHeight",
+              "value": "8.27"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1568,
+        -144
+      ],
+      "id": "c4e5821d-9eed-4dd7-8442-231f4b3ab5cf",
+      "name": "Generate PDF via Gotenberg"
+    },
+    {
+      "parameters": {
+        "operation": "binaryToPropery",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        1792,
+        -144
+      ],
+      "id": "03770698-5aae-430c-b9a0-5a9c1a233e23",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "resource": "messages-api",
+        "operation": "send-document",
+        "instanceName": "Moti Taka",
+        "remoteJid": "=91{{ $('Build Report HTML').item.json.phone }}@s.whatsapp.net",
+        "media": "={{ $json.data }}",
+        "caption": "=📊 *Gross Profit Report*\n📅 *Date:* {{ $('Build Report HTML').item.json.today }}\n🏪 *POS Entry:* {{ $('Build Report HTML').item.json.closing_entry }}\n\n✅ POS Closed for the day!\n🏬 *Moti Taka*",
+        "fileName": "=gross-profit-{{ $('Build Report HTML').item.json.today }}.pdf",
+        "options_message": {}
+      },
+      "type": "n8n-nodes-evolution-api.evolutionApi",
+      "typeVersion": 1,
+      "position": [
+        2016,
+        -144
+      ],
+      "id": "d978a700-7d3e-4f5d-8d5b-a95121137dd0",
+      "name": "Send PDF via WhatsApp",
+      "credentials": {
+        "evolutionApi": {
+          "id": "hnuQFYClUtu2ZGvx",
+          "name": "Evolution account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "POS Closing Webhook": {
+      "main": [
+        [
+          {
+            "node": "Wait 30s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 30s": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Fetch Gross Profit Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Gross Profit Report": {
+      "main": [
+        [
+          {
+            "node": "Resolve Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Data": {
+      "main": [
+        [
+          {
+            "node": "Build Report HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report HTML": {
+      "main": [
+        [
+          {
+            "node": "Prepare HTML File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare HTML File": {
+      "main": [
+        [
+          {
+            "node": "Generate PDF via Gotenberg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate PDF via Gotenberg": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Send PDF via WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "e9f09a16-2ec9-400f-b46a-840eb7be0a14",
+  "meta": {
+    "instanceId": "f762f0260954fbaa0bdc12793aaa844ab00f1a3c0f9aa938d2653b85261a832b"
+  },
+  "id": "orWCEk1Io6VtLVTv",
+  "tags": []
+}

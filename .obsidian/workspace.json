@@ -13,7 +13,7 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "erpnext/README.md",
+                "file": "evolution-api/README.md",
                 "mode": "source",
                 "source": false
               },
@@ -78,7 +78,8 @@
       }
     ],
     "direction": "horizontal",
-    "width": 300
+    "width": 300,
+    "collapsed": true
   },
   "right": {
     "id": "47e631fdabcc2fc2",
@@ -185,16 +186,31 @@
   },
   "active": "187aaca50d0ced34",
   "lastOpenFiles": [
+    "evolution-api/compose/docker-compose.yaml",
+    "evolution-api/docker-compose.yaml",
+    "postiz/README.md",
+    "evolution-api/README.md",
+    "evolution-api/README.md ",
+    "evolution-api/compose",
+    "evolution-api",
+    "n8n/README.md",
+    "n8n/workflows/README.md",
+    "n8n/compose/README.md",
+    "gotenberg/README.md",
+    "n8n/workflows/erpnext-pos-gross-profit-whatsapp.json",
+    "n8n/workflows/erpnext-invoice-whatsapp-sender.json",
+    "n8n/workflows/New-Invoice.json",
+    "n8n/workflows/Profits v5.json",
+    "n8n/compose/init-data.sh",
+    "n8n/compose/docker-compose.yml",
+    "docs/ingress-ngrok.md",
+    "erpnext/README.md",
     "erpnext/docs/upgrading.md",
     "erpnext/docs/troubleshooting.md",
     "erpnext/docs/installation.md",
     "README.md",
     "shared/scripts/README.md",
     "shared/cloudflare-tunnel/README.md",
-    "postiz/README.md",
-    "n8n/README.md",
-    "n8n/workflows/README.md",
-    "erpnext/README.md",
     "erpnext/docs/configuration.md",
     "erpnext/docs/command-reference.md",
     "docs/secrets-management.md",

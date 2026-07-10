@@ -1,0 +1,40 @@
+services:
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: gotenberg
+    restart: always
+    ports:
+      - "${GOTENBERG_PORT:-3030}:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - shared_network
+      - frappe_docker_default
+      - erpnext_default
+    environment:
+      - CHROMIUM_DISABLE_WEB_SECURITY=true
+      - CHROMIUM_ALLOW_INSECURE_LOCALHOST=true
+      - LIBREOFFICE_AUTO_START=true
+      - API_TIMEOUT=${GOTENBERG_TIMEOUT:-60s}
+    command:
+      - "gotenberg"
+      - "--log-level=info"
+      - "--api-port=3000"
+      - "--api-timeout=${GOTENBERG_TIMEOUT:-60s}"
+      - "--chromium-max-concurrency=${CHROMIUM_MAX_CONCURRENCY:-4}"
+      - "--chromium-disable-web-security"
+      - "--chromium-allow-insecure-localhost"
+      - "--chromium-ignore-certificate-errors"
+      - "--libreoffice-start-timeout=60s"
+      - "--libreoffice-max-queue-size=10"
+
+networks:
+  shared_network:
+    external: true
+    name: shared_network
+  frappe_docker_default:
+    external: true
+    name: frappe_docker_default
+  erpnext_default:
+    external: true
+    name: erpnext_default

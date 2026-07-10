@@ -1,0 +1,323 @@
+{
+  "name": "ERPNext Invoice WhatsApp Sender",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "f293ec62-b539-431d-8735-daa087934809",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        224,
+        -96
+      ],
+      "id": "d7679b3f-2a53-48a0-96be-d020d4dc618a",
+      "name": "ERPNext-Webhook1",
+      "webhookId": "f293ec62-b539-431d-8735-daa087934809"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d8ecda20-dc02-4b5f-a5bc-b0a74e1246e0",
+              "name": "Message",
+              "value": "=✨ *Thank you {{ $json.body.customer_name }} for shopping with Moti Taka!* ✨\n\n🧾 *Invoice:* {{ $json.body.name }}\n📅 *Date:* {{ $json.body.posting_date }}\n\n🛍️ *Items:*\n{{ $json.body.items.map(i => `  • ${i.item_name} × ${i.qty}`).join(\"\\n\") }}\n\n{{ $json.body.items.reduce((s,i) => s + i.amount, 0) > $json.body.base_grand_total ? `🏷️ *You saved:* ₹${($json.body.items.reduce((s,i) => s + i.amount, 0) - $json.body.base_grand_total).toFixed(2)}` : \"\" }}\n💵 *Total (incl. GST):* ₹{{ $json.body.base_grand_total.toFixed(2) }}\n💳 *Paid:* {{ $json.body.payments.filter(p => p.amount > 0).map(p => `${p.mode_of_payment} ₹${p.amount.toFixed(2)}`).join(\", \") }}\n\n{{ $json.body.base_grand_total - $json.body.payments.reduce((s,p) => s + p.amount, 0) > 0 ? `🔴 *Balance Due: ₹${($json.body.base_grand_total - $json.body.payments.reduce((s,p) => s + p.amount, 0)).toFixed(2)}*\\n\\nPlease complete your payment at your earliest convenience 🙏\\n💳 *UPI:* 9381186153@okbizaxis\\n📎 Scan the QR code in the attached invoice to pay instantly.` : \"✅ *Fully Paid — Thank you!*\\n📎 Invoice attached above.\" }}\n\n📲 *Follow us:* linktr.ee/motitaka\n_We hope to see you again soon!_ 🛍️",
+              "type": "string"
+            },
+            {
+              "id": "532b8d81-38a6-484f-8365-cdd3acc9b06a",
+              "name": "Phone",
+              "value": "={{ $json.body.contact_mobile }}",
+              "type": "number"
+            },
+            {
+              "id": "2b8a16f4-c11f-4959-93b0-9e4987bf2e07",
+              "name": "Invoice Number",
+              "value": "={{ $json.body.name }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        448,
+        -96
+      ],
+      "id": "f506c080-228c-450b-a6ab-2853c7790715",
+      "name": "Message Format"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8080/api/method/frappe.utils.print_format.download_pdf",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "erpNextApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "doctype",
+              "value": "POS Invoice"
+            },
+            {
+              "name": "name",
+              "value": "={{ $json['Invoice Number'] }}"
+            },
+            {
+              "name": "format",
+              "value": "Whatsapp Invoice"
+            },
+            {
+              "name": "no_letterhead",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        672,
+        -192
+      ],
+      "id": "78a3c215-e500-4f13-9f6d-e29255899355",
+      "name": "Fetch POS Invoice PDF",
+      "credentials": {
+        "erpNextApi": {
+          "id": "Oe1iMcOS2WLDy3lm",
+          "name": "ERPNext account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8080/api/method/frappe.utils.print_format.download_pdf",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "erpNextApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "doctype",
+              "value": "Sales Invoice"
+            },
+            {
+              "name": "name",
+              "value": "={{ $('Message Format').item.json['Invoice Number'] }}"
+            },
+            {
+              "name": "format",
+              "value": "Whatsapp Invoice"
+            },
+            {
+              "name": "no_letterhead",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        672,
+        16
+      ],
+      "id": "75ac6239-b505-4289-8c84-9e35abe30abe",
+      "name": "Fetch Sales Invoice PDF",
+      "credentials": {
+        "erpNextApi": {
+          "id": "Oe1iMcOS2WLDy3lm",
+          "name": "ERPNext account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-pos-success",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        848,
+        -224
+      ],
+      "id": "94a37732-d86f-47eb-85e4-d20a3da9450e",
+      "name": "Check POS Invoice Success"
+    },
+    {
+      "parameters": {
+        "operation": "binaryToPropery",
+        "options": {
+          "encoding": "utf8",
+          "stripBOM": true,
+          "keepSource": "json"
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        -96
+      ],
+      "id": "f2fe0a7b-905d-40fe-8127-57e43120a5ef",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "resource": "messages-api",
+        "operation": "send-document",
+        "instanceName": "Moti Taka",
+        "remoteJid": "=91{{ $('Message Format').item.json.Phone }}",
+        "media": "={{ $json.data }}",
+        "caption": "={{ $('Message Format').item.json.Message }}",
+        "fileName": "invoice.pdf",
+        "options_message": {}
+      },
+      "type": "n8n-nodes-evolution-api.evolutionApi",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        -96
+      ],
+      "id": "8f2e4112-a9d5-4432-ac30-f6b95b9762a1",
+      "name": "Enviar documento1",
+      "credentials": {
+        "evolutionApi": {
+          "id": "hnuQFYClUtu2ZGvx",
+          "name": "Evolution account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "ERPNext-Webhook1": {
+      "main": [
+        [
+          {
+            "node": "Message Format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message Format": {
+      "main": [
+        [
+          {
+            "node": "Fetch POS Invoice PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch POS Invoice PDF": {
+      "main": [
+        [
+          {
+            "node": "Check POS Invoice Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Sales Invoice PDF": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check POS Invoice Success": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Sales Invoice PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Enviar documento1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "e9fb9dba-c594-412d-9814-d63f9bbc6771",
+  "meta": {
+    "instanceId": "f762f0260954fbaa0bdc12793aaa844ab00f1a3c0f9aa938d2653b85261a832b"
+  },
+  "id": "t8uPQhhFjXs20oYP",
+  "tags": []
+}
