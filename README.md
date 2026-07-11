@@ -1,35 +1,67 @@
 # motitaka-infra
 
-Self-hosted infrastructure for Moti Taka — a women's retail clothing business. This repo documents and version-controls every service in the stack: ERPNext for operations, n8n for automation, Postiz for social scheduling, and Apify for competitor scraping.
+Self-hosted, Docker-centric infrastructure setup for **Moti Taka** — a women's retail clothing business. This repository documents, version-controls, and orchestrates the entire operational software stack.
 
-Each service is self-contained under its own directory with its own `README.md`, Compose files, and `.env.example`. Clone the whole repo, or cherry-pick a single service directory if you only need one piece.
+Each microservice is self-contained under its own workspace directory featuring isolated `compose.yaml` specifications, environment variable templates (`.env.example`), and service-specific instructions. This modular setup allows you to clone the entire repository or cherry-pick individual components as needed.
 
-## Services
+---
 
-| Service | Purpose | Status |
-|---|---|---|
-| [`erpnext/`](./erpnext) | Inventory, billing, GST compliance, HR — core ERP | Active |
-| [`n8n/`](./n8n) | Automation pipelines — inventory sync, content, scraping triggers | Active |
-| [`postiz/`](./postiz) | Social media content scheduling | Active |
-| [`apify-scraper/`](./apify-scraper) | Competitor price/stock scraping actors | Active |
+## 📦 Services Catalog
 
-## Architecture
+Our active and planned services are indexed below:
 
-See [`docs/architecture.md`](./docs/architecture.md) for how these services connect — shared Cloudflare Tunnel, internal Docker networking, and data flow between them.
+| Service Directory | Purpose | Primary Technologies | Status |
+| :--- | :--- | :--- | :--- |
+| [`erpnext/`](./erpnext) | Inventory tracking, Billing, GST compliance, Core ERP | Frappe, MariaDB, Redis | **Active** (with ngrok/Tunnel) |
+| [`n8n/`](./n8n) | High-scale, queue-mode automation coordinator | Node.js, Postgres, Redis | **Active** (Worker & Runner) |
+| [`gotenberg/`](./gotenberg) | Shared PDF generation, rendering engine (Office/HTML) | Go, Headless Chromium, LibreOffice | **Active** (Microservice) |
+| [`evolution-api/`](./evolution-api) | Secure WhatsApp gateway & instance management portal | Node.js, Baileys, Postgres, Redis | **Active** (API & Dashboard) |
+| [`postiz/`](./postiz) | Social media content compiler and publishing engine | NestJS, PostgreSQL, Redis | 🚧 *Planned / Placeholder* |
+| [`apify-scraper/`](./apify-scraper) | Competitor pricing extraction and monitoring actors | Apify, Playwright/Puppeteer | 🚧 *Planned / Placeholder* |
 
-## Quick start
+---
 
-Every service follows the same pattern:
+## 🗺️ Architectural Mapping
 
-1. `cd <service>/`
-2. Read that service's `README.md`
-3. Copy `.env.example` → `.env`, fill in real values
-4. Follow the deployment steps in that service's docs
+For a comprehensive diagram showing how these services connect, link paths via external networks, and handle automated event cycles, please read [`docs/architecture.md`](./docs/architecture.md).
 
-## Secrets
+---
 
-No `.env` file, token, password, or credential is committed to this repo — only `.env.example` templates. See [`docs/secrets-management.md`](./docs/secrets-management.md) for how secrets are handled locally.
+## 🚀 Quick Start Guide
 
-## License
+Deploying any portion of the infrastructure is standardized. For any service directory (such as `erpnext/`):
 
-See [`LICENSE`](./LICENSE).
+1. **Enter Workspace:**
+   ```bash
+   cd erpnext
+   ```
+
+2. **Review Configuration:** Read the service-specific `README.md` to understand database constraints, memory limitations, and dependencies.
+
+3. **Configure Environment:**
+   ```bash
+   cp compose/.env.example compose/.env
+   # Open compose/.env and update security credentials, ports, and keys.
+   ```
+
+4. **Deploy Stack:**
+   ```bash
+   docker compose -f compose/compose.yaml up -d
+   ```
+
+---
+
+## 🔒 Secrets Management Policy
+
+> [!IMPORTANT]
+> **Strict Security Protocol:** No raw passwords, API tokens, database URIs, or private keys must ever be committed to the repository.
+>
+> * Check `.gitignore` before submitting commits to confirm that temporary `.env` configurations are isolated.
+> * Always write variable definitions back to their parent `.env.example` file with sanitised dummy placeholders to serve as a guide for other deployments.
+> * Consult the global [`docs/secrets-management.md`](./docs/secrets-management.md) for standard guidelines.
+
+---
+
+## 📜 License
+
+This infrastructure code is open-source. For terms of distribution and usage, see the [`LICENSE`](./LICENSE) file.
